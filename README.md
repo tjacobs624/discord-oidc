@@ -27,7 +27,7 @@ Steps:
 - Add your Discord application ID to `config.json`. No Discord client secret is needed: logins use PKCE.
 - Create an RS256 private key as a JWK and store it with `npx wrangler secret put SIGNING_KEY`.
 - Edit your Cloudflare Access subdomain into `config.json` under `redirectURL`. This should be the same URL you added to Discord.
-- Publish the Worker with `npx wrangler publish`!
+- Publish the Worker with `npx wrangler deploy`!
 
 ## Usage
 

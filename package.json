@@ -7,17 +7,17 @@
     "start": "wrangler dev --local",
     "dev": "wrangler dev --local",
     "dev:remote": "wrangler dev",
-    "deploy": "wrangler publish",
+    "deploy": "wrangler deploy",
     "login": "wrangler login",
     "tail": "wrangler tail",
-    "kv:create": "wrangler kv:namespace create KV",
-    "kv:create:preview": "wrangler kv:namespace create KV --preview"
+    "kv:create": "wrangler kv namespace create KV",
+    "kv:create:preview": "wrangler kv namespace create KV --preview"
   },
   "author": "Erisa A <erisa@erisa.uk>",
   "license": "MIT",
   "dependencies": {
     "hono": "^4.6.20",
     "jose": "^5.9.6",
-    "wrangler": "3.107.2"
+    "wrangler": "4.173.1"
   }
 }

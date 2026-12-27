@@ -10,18 +10,11 @@ const importAlgo = {
 const publicPart = ({ kty, n, e }) => ({ kty, n, e })
 
 // The signing key lives in the SIGNING_KEY Worker secret (a private RS256 JWK), which can't be
-// read back once set. Until that secret exists, fall back to the older copy in KV.
+// read back once set.
 async function loadSigningKey(env) {
-	let jwk, kid
-	if (env.SIGNING_KEY) {
-		jwk = JSON.parse(env.SIGNING_KEY)
-		kid = await jose.calculateJwkThumbprint(publicPart(jwk))
-	} else {
-		const stored = await env.KV.get('keys', { type: 'json' })
-		if (stored === null) throw new Error('No signing key: set the SIGNING_KEY secret')
-		jwk = stored.privateKey
-		kid = 'jwtRS256'
-	}
+	if (!env.SIGNING_KEY) throw new Error('No signing key: set the SIGNING_KEY secret')
+	const jwk = JSON.parse(env.SIGNING_KEY)
+	const kid = await jose.calculateJwkThumbprint(publicPart(jwk))
 	return {
 		kid,
 		privateKey: await crypto.subtle.importKey('jwk', jwk, importAlgo, false, ['sign']),
