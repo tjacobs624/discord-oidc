@@ -9,3 +9,16 @@ preview_urls = false
 kv_namespaces = [
   { binding = "KV", id = "1a1e202ced394de9b95d6f6e089d9256", preview_id = "b43c22430b5240dea89cd6cc350d3946" }
 ]
+
+# Refuse to deploy if the signing key is missing, since nobody could sign in without it
+[secrets]
+required = ["SIGNING_KEY"]
+
+# Keep Workers Logs on. Login addresses carry one-time values after the "?", so leave those out.
+[observability]
+redact_query_string = true
+
+[observability.logs]
+enabled = true
+invocation_logs = true
+head_sampling_rate = 1
