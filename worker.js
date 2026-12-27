@@ -2,38 +2,31 @@ import * as config from './config.json'
 import { Hono } from 'hono'
 import * as jose from 'jose'
 
-const algorithm = {
-	name: 'RSASSA-PKCS1-v1_5',
-	modulusLength: 2048,
-	publicExponent: new Uint8Array([0x01, 0x00, 0x01]),
-	hash: { name: 'SHA-256' },
-}
-
 const importAlgo = {
 	name: 'RSASSA-PKCS1-v1_5',
 	hash: { name: 'SHA-256' },
 }
 
-async function loadOrGenerateKeyPair(KV) {
-	let keyPair = {}
-	let keyPairJson = await KV.get('keys', { type: 'json' })
+const publicPart = ({ kty, n, e }) => ({ kty, n, e })
 
-	if (keyPairJson !== null) {
-		keyPair.publicKey = await crypto.subtle.importKey('jwk', keyPairJson.publicKey, importAlgo, true, ['verify'])
-		keyPair.privateKey = await crypto.subtle.importKey('jwk', keyPairJson.privateKey, importAlgo, true, ['sign'])
-
-		return keyPair
+// The signing key lives in the SIGNING_KEY Worker secret (a private RS256 JWK), which can't be
+// read back once set. Until that secret exists, fall back to the older copy in KV.
+async function loadSigningKey(env) {
+	let jwk, kid
+	if (env.SIGNING_KEY) {
+		jwk = JSON.parse(env.SIGNING_KEY)
+		kid = await jose.calculateJwkThumbprint(publicPart(jwk))
 	} else {
-		keyPair = await crypto.subtle.generateKey(algorithm, true, ['sign', 'verify'])
-
-		await KV.put('keys', JSON.stringify({
-			privateKey: await crypto.subtle.exportKey('jwk', keyPair.privateKey),
-			publicKey: await crypto.subtle.exportKey('jwk', keyPair.publicKey)
-		}))
-
-		return keyPair
+		const stored = await env.KV.get('keys', { type: 'json' })
+		if (stored === null) throw new Error('No signing key: set the SIGNING_KEY secret')
+		jwk = stored.privateKey
+		kid = 'jwtRS256'
 	}
-
+	return {
+		kid,
+		privateKey: await crypto.subtle.importKey('jwk', jwk, importAlgo, false, ['sign']),
+		publicJwk: { alg: 'RS256', use: 'sig', kid, ...publicPart(jwk) },
+	}
 }
 
 async function appendDebugLog(KV, entry) {
@@ -61,9 +54,17 @@ app.get('/authorize/:scopemode', async (c) => {
 		return c.text('Bad request.', 400)
 	}
 
+	// PKCE stands in for the Discord client secret, so a login without it can't be completed
+	const codeChallenge = c.req.query('code_challenge')
+	if (!codeChallenge || c.req.query('code_challenge_method') !== 'S256') {
+		return c.text('Bad request.', 400)
+	}
+
 	const params = new URLSearchParams({
 		'client_id': config.clientId,
 		'redirect_uri': config.redirectURL,
+		'code_challenge': codeChallenge,
+		'code_challenge_method': 'S256',
 		'response_type': 'code',
 		'scope': c.req.param('scopemode') == 'guilds' ? 'identify email guilds' : 'identify email',
 		'state': c.req.query('state'),
@@ -76,9 +77,14 @@ app.get('/authorize/:scopemode', async (c) => {
 app.post('/token', async (c) => {
 	const body = await c.req.parseBody()
 	const code = body['code']
+	const codeVerifier = body['code_verifier']
+	if (!code || !codeVerifier) {
+		await appendDebugLog(c.env.KV, { step: 'missing_code_or_verifier', hasCode: !!code, hasVerifier: !!codeVerifier })
+		return c.text('Bad request.', 400)
+	}
 	const params = new URLSearchParams({
 		'client_id': config.clientId,
-		'client_secret': config.clientSecret,
+		'code_verifier': codeVerifier,
 		'redirect_uri': config.redirectURL,
 		'code': code,
 		'grant_type': 'authorization_code',
@@ -96,7 +102,6 @@ app.post('/token', async (c) => {
 	const r = await tokenResp.json()
 
 	console.log('[DEBUG /token] Discord token exchange status:', tokenRespStatus)
-	console.log('[DEBUG /token] Discord token response:', JSON.stringify(r))
 
 	if (r === null || tokenRespStatus !== 200) {
 		await appendDebugLog(c.env.KV, {
@@ -115,7 +120,6 @@ app.post('/token', async (c) => {
 	const userInfo = await userInfoResp.json()
 
 	console.log('[DEBUG /token] User info status:', userInfoStatus)
-	console.log('[DEBUG /token] User info:', JSON.stringify(userInfo))
 
 	if (!userInfo['verified']) {
 		await appendDebugLog(c.env.KV, {
@@ -183,13 +187,12 @@ app.post('/token', async (c) => {
 		guilds: servers
 	}
 
-	console.log('[DEBUG /token] ID token claims:', JSON.stringify(idTokenClaims))
-
+	const signingKey = await loadSigningKey(c.env)
 	const idToken = await new jose.SignJWT(idTokenClaims)
-		.setProtectedHeader({ alg: 'RS256' })
+		.setProtectedHeader({ alg: 'RS256', kid: signingKey.kid })
 		.setExpirationTime('1h')
 		.setAudience(config.clientId)
-		.sign((await loadOrGenerateKeyPair(c.env.KV)).privateKey)
+		.sign(signingKey.privateKey)
 
 	const tokenResponse = {
 		...r,
@@ -197,13 +200,12 @@ app.post('/token', async (c) => {
 		id_token: idToken
 	}
 
-	// Persist full debug info for this auth attempt
+	// Record who signed in and whether they're in our server(s), not every server they belong to
 	await appendDebugLog(c.env.KV, {
 		step: 'token_issued',
 		userInfo,
-		servers,
+		inServer: (config.serversToCheckRolesFor ?? []).some(id => servers.includes(id)),
 		roleClaims,
-		idTokenClaims,
 		tokenResponseMeta: {
 			scope: tokenResponse.scope,
 			token_type: tokenResponse.token_type,
@@ -236,14 +238,7 @@ app.delete('/debug/logs', async (c) => {
 })
 
 app.get('/jwks.json', async (c) => {
-	let publicKey = (await loadOrGenerateKeyPair(c.env.KV)).publicKey
-	return c.json({
-		keys: [{
-			alg: 'RS256',
-			kid: 'jwtRS256',
-			...(await crypto.subtle.exportKey('jwk', publicKey))
-		}]
-	})
+	return c.json({ keys: [(await loadSigningKey(c.env)).publicJwk] })
 })
 
 export default app

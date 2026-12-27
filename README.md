@@ -24,7 +24,8 @@ Steps:
 - Create a KV namespace on Cloudflare [here](https://dash.cloudflare.com/?to=/:account/workers/kv/namespaces).
 - Edit `wrangler.toml` to use your new KV namespace ID.
 - Copy `config.sample.json` to `config.json`.
-- Add your Discord application ID and OAuth2 secret to `config.json`.
+- Add your Discord application ID to `config.json`. No Discord client secret is needed: logins use PKCE.
+- Create an RS256 private key as a JWK and store it with `npx wrangler secret put SIGNING_KEY`.
 - Edit your Cloudflare Access subdomain into `config.json` under `redirectURL`. This should be the same URL you added to Discord.
 - Publish the Worker with `npx wrangler publish`!
 
@@ -35,10 +36,10 @@ Steps:
 - Fill the following fields:
     - Name: Whatever you want, e.g. `Discord`
     - App ID: Your Discord application ID.
-    - Client secret: Your Discord application OAuth2 secret.
-    - Auth URL: `https://discord-oidc.YOURNAME.workers.dev/authorize/email` or swap out `/email` for `/guilds` to include the Guilds scope.
-    - Token URL:  `https://discord-oidc.YOURNAME.workers.dev/token`
-    - Certificate URL: `https://discord-oidc.YOURNAME.workers.dev/jwks.json`
+    - Client secret: Any placeholder. Cloudflare requires a value, but this Worker ignores it.
+    - Auth URL: `https://YOUR-CUSTOM-DOMAIN/authorize/email` or swap out `/email` for `/guilds` to include the Guilds scope.
+    - Token URL:  `https://YOUR-CUSTOM-DOMAIN/token`
+    - Certificate URL: `https://YOUR-CUSTOM-DOMAIN/jwks.json`
     - Proof Key for Code Exchange (PKCE): Enabled
     - OIDC Claims:
         - Email is included automatically without being set here.
@@ -62,7 +63,6 @@ Example config for a roles setup:
 ```json
 {
     "clientId": "1056005449054429204",
-    "clientSecret": "aaaaaaaaaaaaa",
     "redirectURL": "https://erisa.cloudflareaccess.com/cdn-cgi/access/callback",
     "serversToCheckRolesFor": [
         "438781053675634713"

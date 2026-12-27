@@ -43,7 +43,7 @@ This will install:
 4. Add a redirect URI for local development:
    - For Cloudflare Access: `https://YOURNAME.cloudflareaccess.com/cdn-cgi/access/callback`
    - For local testing: `http://localhost:8787/callback` (if needed)
-5. Copy your **Client ID** and **Client Secret**
+5. Copy your **Client ID** (no client secret is needed: logins use PKCE)
 
 ### 4. Set Up Configuration
 
@@ -58,7 +58,6 @@ Edit `config.json` with your Discord application credentials:
 ```json
 {
     "clientId": "YOUR_DISCORD_APPLICATION_ID",
-    "clientSecret": "YOUR_DISCORD_APPLICATION_SECRET",
     "redirectURL": "https://YOURNAME.cloudflareaccess.com/cdn-cgi/access/callback",
     "serversToCheckRolesFor": []
 }
